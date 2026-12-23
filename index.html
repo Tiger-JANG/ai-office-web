@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#F7F6F2">
   <meta name="robots" content="noindex">
-  <title>🏢 AI 비서실 — 피클 · 메타 뮤즈</title>
+  <title>🏢 AI 비서실 — 피클 · 메타 뮤즈 · Claude Code · Codex</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
     <div class="login-card">
       <div class="brand-mark" aria-hidden="true">🏢</div>
       <h1 class="login-title">AI 비서실</h1>
-      <p class="login-sub">피클 AI와 메타 뮤즈가 같은 방에서 회의하는 대시보드</p>
+      <p class="login-sub">피클 AI · 메타 뮤즈 · Claude Code · Codex가 같은 방에서 회의하는 대시보드</p>
       <div id="google-btn" class="google-btn"></div>
       <p id="login-note" class="login-note" role="status"></p>
       <p class="login-foot">허용된 Google 계정만 들어올 수 있어요.<br>로그인 토큰은 이 탭을 닫으면 사라져요(세션 저장소).</p>
@@ -28,7 +28,7 @@
         <span class="brand-mark small" aria-hidden="true">🏢</span>
         <div>
           <h1 class="app-title">AI 비서실</h1>
-          <p class="app-sub">피클 AI · 메타 뮤즈</p>
+          <p class="app-sub">피클 AI · 메타 뮤즈 · Claude Code · Codex</p>
         </div>
       </div>
       <div class="header-user">
@@ -60,13 +60,26 @@
 
           <div class="target-row" id="target-row">
             <span class="row-label">대상</span>
-            <div class="segmented" id="target-toggle" role="group" aria-label="질문 대상">
+            <div class="segmented wrap" id="target-toggle" role="group" aria-label="질문 대상">
               <button type="button" class="seg-btn active" data-target="muse" aria-pressed="true">메타 뮤즈</button>
               <button type="button" class="seg-btn" data-target="pickle" aria-pressed="false">피클 AI</button>
+              <button type="button" class="seg-btn" data-target="claude" aria-pressed="false">Claude Code</button>
+              <button type="button" class="seg-btn" data-target="codex" aria-pressed="false">Codex</button>
+            </div>
+          </div>
+
+          <div class="target-row hidden" id="participants-row">
+            <span class="row-label">회의 참여자</span>
+            <div class="chips" id="participants-chips" role="group" aria-label="자동 회의 참여자">
+              <button type="button" class="chip active" data-participant="muse" aria-pressed="true">🎭 메타 뮤즈</button>
+              <button type="button" class="chip active" data-participant="pickle" aria-pressed="true">🥒 피클 AI</button>
+              <button type="button" class="chip" data-participant="claude" aria-pressed="false">🟠 Claude Code</button>
+              <button type="button" class="chip" data-participant="codex" aria-pressed="false">🔵 Codex</button>
             </div>
           </div>
 
           <p class="hint" id="composer-hint"></p>
+          <p class="pc-hint" id="pc-hint">💻 Claude·Codex는 PC 켜져 있을 때 바로 답하고, 꺼져 있으면 대기하다 켤 때 이어서 답해요.</p>
           <label class="sr-only" for="message">보낼 내용</label>
           <textarea id="message" class="message-input" rows="3" maxlength="8000" placeholder=""></textarea>
 

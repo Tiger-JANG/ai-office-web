@@ -15,10 +15,23 @@
     mode: 'aioffice_mode',
     turns: 'aioffice_turns',
     target: 'aioffice_target',
+    participants: 'aioffice_participants',
     sent: 'aioffice_sent',
     hidden: 'aioffice_hidden_ids'
   };
   var ALLOWED_TURNS = [4, 6, 8];
+
+  // 1회 질문 대상(4명) — source 값으로 그대로 나간다.
+  var TARGETS = {
+    muse: { source: 'web', label: '메타 뮤즈' },
+    pickle: { source: 'pickle', label: '피클 AI' },
+    claude: { source: 'claude', label: 'Claude Code' },
+    codex: { source: 'codex', label: 'Codex' }
+  };
+  // 자동 회의 참여자 — 이 순서대로 턴이 순환한다(기본: 메타 뮤즈 → 피클 AI).
+  var PARTICIPANT_ORDER = ['muse', 'pickle', 'claude', 'codex'];
+  var PARTICIPANT_LABEL = { muse: '메타 뮤즈', pickle: '피클 AI', claude: 'Claude Code', codex: 'Codex' };
+  var DEFAULT_PARTICIPANTS = ['muse', 'pickle'];
 
   // ---------- DOM ----------
   var loginScreen = document.getElementById('login-screen');
@@ -33,6 +46,8 @@
   var turnsPills = document.getElementById('turns-pills');
   var targetRow = document.getElementById('target-row');
   var targetToggle = document.getElementById('target-toggle');
+  var participantsRow = document.getElementById('participants-row');
+  var participantsChips = document.getElementById('participants-chips');
   var hintEl = document.getElementById('composer-hint');
   var messageEl = document.getElementById('message');
   var sendBtn = document.getElementById('send-btn');
@@ -48,7 +63,7 @@
   var undoBtn = document.getElementById('undo-btn');
 
   // ---------- 상태 ----------
-  var composer = { mode: 'single', turns: 4, target: 'muse' };
+  var composer = { mode: 'single', turns: 4, target: 'muse', participants: DEFAULT_PARTICIPANTS.slice() };
   var activeTab = 'instruct';
   var sentRecords = [];
   var lastReplies = [];
@@ -62,7 +77,9 @@
   var SPEAKERS = {
     me: { name: '나 (호야)', side: 'right', cls: 'me', avatar: null },
     pickle: { name: '피클 AI', side: 'left', cls: 'pickle', avatar: '🥒' },
-    muse: { name: '메타 뮤즈', side: 'left', cls: 'muse', avatar: '🎭' }
+    muse: { name: '메타 뮤즈', side: 'left', cls: 'muse', avatar: '🎭' },
+    claude: { name: 'Claude Code', side: 'left', cls: 'claude', avatar: '🟠' },
+    codex: { name: 'Codex (GPT)', side: 'left', cls: 'codex', avatar: '🔵' }
   };
 
   class UnauthorizedError extends Error {}
@@ -137,10 +154,27 @@
   }
 
   function replySpeaker(item) {
-    return item && item.source === 'pickle' ? 'pickle' : 'muse';
+    var s = item && item.source;
+    if (s === 'pickle' || s === 'claude' || s === 'codex') return s;
+    return 'muse';
   }
   function relayTargetName(source) {
-    return source === 'pickle' ? '피클AI' : '메타 뮤즈';
+    if (source === 'pickle') return '피클AI';
+    if (source === 'claude') return 'Claude Code';
+    if (source === 'codex') return 'Codex';
+    return '메타 뮤즈';
+  }
+  function targetLabel(target) {
+    return (TARGETS[target] && TARGETS[target].label) || TARGETS.muse.label;
+  }
+  // 저장된 참여자 목록을 유효한 순서(PARTICIPANT_ORDER)로 정리한다. 2명 미만이면 기본값.
+  function normalizeParticipants(list) {
+    var picked = Array.isArray(list) ? list : [];
+    var ordered = PARTICIPANT_ORDER.filter(function (p) { return picked.indexOf(p) >= 0; });
+    return ordered.length >= 2 ? ordered : DEFAULT_PARTICIPANTS.slice();
+  }
+  function participantsText(list) {
+    return normalizeParticipants(list).map(function (p) { return PARTICIPANT_LABEL[p]; }).join(' → ');
   }
 
   function apiUrl(path) {
@@ -329,13 +363,17 @@
     var turns = parseInt(ssGet(K.turns) || '4', 10);
     composer.turns = ALLOWED_TURNS.indexOf(turns) >= 0 ? turns : 4;
     var target = ssGet(K.target);
-    composer.target = target === 'pickle' ? 'pickle' : 'muse';
+    composer.target = TARGETS[target] ? target : 'muse';
+    var parts = null;
+    try { parts = JSON.parse(ssGet(K.participants) || 'null'); } catch (e) { parts = null; }
+    composer.participants = normalizeParticipants(parts);
   }
 
   function savePreferences() {
     ssSet(K.mode, composer.mode);
     ssSet(K.turns, String(composer.turns));
     ssSet(K.target, composer.target);
+    ssSet(K.participants, JSON.stringify(composer.participants));
   }
 
   function renderComposer() {
@@ -349,6 +387,11 @@
       btn.classList.toggle('active', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    Array.prototype.forEach.call(participantsChips.querySelectorAll('.chip'), function (btn) {
+      var on = composer.participants.indexOf(btn.dataset.participant) >= 0;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
     Array.prototype.forEach.call(turnsPills.querySelectorAll('.pill'), function (btn) {
       btn.classList.toggle('active', Number(btn.dataset.turns) === composer.turns);
     });
@@ -356,12 +399,21 @@
     var isMeeting = composer.mode === 'meeting';
     turnsPills.classList.toggle('hidden', !isMeeting);
     targetRow.classList.toggle('hidden', isMeeting);
+    participantsRow.classList.toggle('hidden', !isMeeting);
 
     var hint, placeholder, label;
     if (isMeeting) {
-      hint = '자동 회의는 메타 뮤즈가 시작해 피클 AI와 번갈아 ' + composer.turns + '턴 동안 답해요. 마지막 턴이 끝나면 회의가 끝나요.';
-      placeholder = '자동 회의 주제를 적어 주세요 — 메타 뮤즈가 시작해 피클 AI와 ' + composer.turns + '턴 회의해요';
+      hint = '자동 회의는 ' + participantsText(composer.participants) + ' 순서로 ' + composer.turns + '턴 동안 답해요. 마지막 턴이 끝나면 회의가 끝나요.';
+      placeholder = '자동 회의 주제를 적어 주세요 — ' + participantsText(composer.participants) + '이 ' + composer.turns + '턴 회의해요';
       label = '회의 시작 (' + composer.turns + '턴)';
+    } else if (composer.target === 'claude') {
+      hint = 'Claude Code(PC)에게 한 번에 물어봐요. PC가 켜져 있으면 바로, 꺼져 있으면 대기하다 켤 때 이어서 답해요.';
+      placeholder = 'Claude Code(PC)에게 맡길 일을 적어 주세요';
+      label = '보내기';
+    } else if (composer.target === 'codex') {
+      hint = 'Codex(GPT, PC)에게 한 번에 물어봐요. PC가 켜져 있으면 바로, 꺼져 있으면 대기하다 켤 때 이어서 답해요.';
+      placeholder = 'Codex(GPT, PC)에게 맡길 일을 적어 주세요';
+      label = '보내기';
     } else if (composer.target === 'pickle') {
       hint = '피클 AI(실행·정리)에게 한 번에 물어봐요. 피클은 5분 주기로 확인해 답해요.';
       placeholder = '피클 AI에게 맡길 일을 적어 주세요';
@@ -397,7 +449,24 @@
   targetToggle.addEventListener('click', function (ev) {
     var btn = ev.target.closest('.seg-btn');
     if (!btn) return;
-    composer.target = btn.dataset.target === 'pickle' ? 'pickle' : 'muse';
+    composer.target = TARGETS[btn.dataset.target] ? btn.dataset.target : 'muse';
+    savePreferences();
+    renderComposer();
+  });
+
+  participantsChips.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('.chip');
+    if (!btn) return;
+    var role = btn.dataset.participant;
+    if (PARTICIPANT_ORDER.indexOf(role) < 0) return;
+    var on = composer.participants.indexOf(role) >= 0;
+    if (on) {
+      // 최소 2명은 유지한다(회의는 2인 이상).
+      if (composer.participants.length <= 2) return;
+      composer.participants = composer.participants.filter(function (p) { return p !== role; });
+    } else {
+      composer.participants = normalizeParticipants(composer.participants.concat([role]));
+    }
     savePreferences();
     renderComposer();
   });
@@ -458,7 +527,7 @@
 
       var badgeText = isMeeting
         ? '🤝 자동 회의 ' + rec.max_turns + '턴'
-        : '💬 1회 질문 · ' + (rec.target === 'pickle' ? '피클 AI' : '메타 뮤즈');
+        : '💬 1회 질문 · ' + targetLabel(rec.target);
       var head = h('div', { class: 'card-head' },
         h('span', { class: 'card-badge' + (isMeeting ? ' meeting' : ''), text: badgeText }),
         h('span', { class: 'card-time', text: formatTime(rec.created_at) })
@@ -501,10 +570,12 @@
       if (doneReplies.length < expected) {
         var nextWho;
         if (isMeeting) {
+          var recParticipants = normalizeParticipants(rec.participants);
           var nextIndex = doneReplies.length === 0 ? 1 : Number(doneReplies[doneReplies.length - 1].turn_index) + 1;
-          nextWho = nextIndex % 2 === 1 ? '메타 뮤즈' : '피클 AI';
+          var nextRole = recParticipants[(nextIndex - 1) % recParticipants.length];
+          nextWho = PARTICIPANT_LABEL[nextRole] || '메타 뮤즈';
         } else {
-          nextWho = rec.target === 'pickle' ? '피클 AI' : '메타 뮤즈';
+          nextWho = targetLabel(rec.target);
         }
         body.append(h('div', { class: 'status-line', text: '다음 답변을 기다려요 · ' + nextWho }));
       }
@@ -557,8 +628,8 @@
 
     var isMeeting = composer.mode === 'meeting';
     var payload = isMeeting
-      ? { message: text, source: 'web', meeting_turns: composer.turns }
-      : { message: text, source: composer.target === 'pickle' ? 'pickle' : 'web', meeting_turns: 1 };
+      ? { message: text, source: 'web', meeting_turns: composer.turns, participants: normalizeParticipants(composer.participants) }
+      : { message: text, source: TARGETS[composer.target].source, meeting_turns: 1 };
 
     sendBtn.disabled = true;
     try {
@@ -572,6 +643,7 @@
         topic: item.topic,
         turn_index: item.turn_index,
         max_turns: item.max_turns,
+        participants: isMeeting ? normalizeParticipants(composer.participants) : null,
         created_at: item.created_at,
         target: isMeeting ? 'meeting' : composer.target
       });
